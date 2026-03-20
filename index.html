@@ -332,11 +332,77 @@ header{position:sticky;top:0;z-index:100;background:rgba(10,10,15,.88);backdrop-
       <span id="vTypeIcon" style="font-size:18px"></span>
       <span class="vtitle" id="vTitle"></span>
       <button id="vBmBtn" onclick="toggleBookmarkViewer()" style="background:none;border:none;font-size:18px;cursor:pointer;padding:4px 8px;">⭐</button>
+      <button onclick="abrirEdicionDesdeViewer()" class="config-btn" style="font-size:12px;">✏️ Editar</button>
       <a id="vLink" href="#" target="_blank" class="config-btn" style="text-decoration:none">↗ Abrir</a>
       <button class="mclose" onclick="closeModal('viewerModal')">✕</button>
     </div>
     <div class="vbody" id="vBody"></div>
     <div class="vmeta" id="vMeta"></div>
+  </div>
+</div>
+
+<!-- MODAL EDITAR -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <div class="mhdr">
+      <div class="mtitle">✏️ EDITAR ARCHIVO</div>
+      <button class="mclose" onclick="closeModal('editModal')">✕</button>
+    </div>
+    <div class="mbody">
+      <input type="hidden" id="eId">
+      <div class="field">
+        <label>Nombre</label>
+        <input type="text" id="eNombre" placeholder="Nombre del archivo">
+      </div>
+      <div class="frow2">
+        <div class="field">
+          <label>Categoría</label>
+          <select id="eCategoria">
+            <option value="">Sin categoría</option>
+            <option>Facturas</option><option>Contratos</option><option>Recibos</option>
+            <option>Informes</option><option>Fotos</option><option>Legales</option>
+            <option>Comprobantes</option><option>Tickets</option><option>Médico</option><option>Otro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Estado</label>
+          <select id="eEstado">
+            <option value="activo">Activo</option>
+            <option value="archivado">Archivado</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow2">
+        <div class="field">
+          <label>Emisor / Proveedor</label>
+          <input type="text" id="eProveedor" placeholder="Ej: OSDE, Fiat, Dr. García">
+        </div>
+        <div class="field">
+          <label>Monto ($)</label>
+          <input type="number" id="eMonto" placeholder="0">
+        </div>
+      </div>
+      <div class="field">
+        <label>Fecha del documento</label>
+        <input type="text" id="eFechaDoc" placeholder="DD/MM/YYYY">
+      </div>
+      <div class="field">
+        <label>Etiquetas (Enter para agregar)</label>
+        <div class="tags-input" id="eTagsBox" onclick="document.getElementById('eTagIn').focus()">
+          <input type="text" id="eTagIn" placeholder="Etiqueta..." onkeydown="handleEditTag(event)">
+        </div>
+      </div>
+      <div class="field">
+        <label>Notas</label>
+        <textarea id="eNotas" placeholder="Descripción u observaciones..."></textarea>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" id="btnGuardarEdit" onclick="guardarEdicion()">
+          <span id="btnEditTxt">💾 Guardar cambios</span>
+        </button>
+        <button class="btn-secondary" style="width:auto;padding:11px 16px;" onclick="closeModal('editModal')">Cancelar</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -387,6 +453,7 @@ if (!CFG.scriptUrl) { CFG.scriptUrl = SCRIPT_URL; localStorage.setItem('arch_cfg
 let archivos = JSON.parse(localStorage.getItem('arch_data') || '[]');
 let bookmarks = JSON.parse(localStorage.getItem('arch_bm') || '[]'); // array de IDs
 let tags = [];
+let editTags = [];
 let curFile = null;
 let curBase64 = null;
 let viewMode = 'grid';
@@ -914,7 +981,7 @@ function getFiltered() {
     if (cat && a.categoria !== cat) return false;
     if (yr && !(a.fecha||'').includes(yr)) return false;
     if (q) {
-      const hay = [a.nombre,a.categoria,a.proveedor,a.etiquetas,a.notas].join(' ').toLowerCase();
+      const hay = [a.nombre,a.categoria,a.proveedor,a.etiquetas,a.notas,a.fechaDoc,a.fecha].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -995,6 +1062,7 @@ function cardHTML(a) {
     </div>
     <div class="factions">
       <button class="abtn" onclick="event.stopPropagation();verArchivo('${a.id}')">👁 Ver</button>
+      <button class="abtn" onclick="event.stopPropagation();abrirEdicion('${a.id}')">✏️</button>
       <button class="abtn danger" onclick="event.stopPropagation();eliminar('${a.id}')">🗑</button>
     </div>
   </div>`;
@@ -1018,6 +1086,7 @@ function rowHTML(a) {
     <div class="ract">
       <button class="abtn" onclick="event.stopPropagation();toggleBookmark('${a.id}',event)">${isBM?'⭐':'☆'}</button>
       <button class="abtn" onclick="event.stopPropagation();verArchivo('${a.id}')">👁 Ver</button>
+      <button class="abtn" onclick="event.stopPropagation();abrirEdicion('${a.id}')">✏️</button>
       <button class="abtn danger" onclick="event.stopPropagation();eliminar('${a.id}')">🗑</button>
     </div>
   </div>`;
@@ -1054,6 +1123,94 @@ function verArchivo(id) {
     a.notas && `<span style="font-size:12px;color:var(--muted);flex-basis:100%;">${esc(a.notas)}</span>`
   ].filter(Boolean).join('');
   document.getElementById('viewerModal').classList.add('open');
+}
+
+// ═══════════════════════════════════════
+//  EDICIÓN DE ARCHIVOS
+// ═══════════════════════════════════════
+function abrirEdicion(id) {
+  const a = archivos.find(x => x.id === id);
+  if (!a) return;
+  document.getElementById('eId').value = id;
+  document.getElementById('eNombre').value = a.nombre || '';
+  document.getElementById('eProveedor').value = a.proveedor || '';
+  document.getElementById('eMonto').value = a.monto || '';
+  document.getElementById('eFechaDoc').value = a.fechaDoc || '';
+  document.getElementById('eNotas').value = a.notas || '';
+  document.getElementById('eEstado').value = a.estado || 'activo';
+  const sel = document.getElementById('eCategoria');
+  sel.value = '';
+  if (a.categoria) {
+    let found = false;
+    for (let o of sel.options) { if (o.value === a.categoria) { found = true; break; } }
+    if (!found) sel.add(new Option(a.categoria, a.categoria));
+    sel.value = a.categoria;
+  }
+  editTags = (a.etiquetas || '').split(',').map(t => t.trim()).filter(Boolean);
+  renderEditTagsUI();
+  document.getElementById('editModal').classList.add('open');
+}
+
+function abrirEdicionDesdeViewer() {
+  const id = viewerCurrentId;
+  closeModal('viewerModal');
+  setTimeout(() => abrirEdicion(id), 150);
+}
+
+function handleEditTag(e) {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    const v = e.target.value.trim().replace(',', '');
+    if (v && !editTags.includes(v)) { editTags.push(v); renderEditTagsUI(); }
+    e.target.value = '';
+  }
+}
+
+function removeEditTag(t) { editTags = editTags.filter(x => x !== t); renderEditTagsUI(); }
+
+function renderEditTagsUI() {
+  const box = document.getElementById('eTagsBox');
+  const inp = document.getElementById('eTagIn');
+  box.innerHTML = '';
+  editTags.forEach(t => {
+    const c = document.createElement('div');
+    c.className = 'tchip';
+    c.innerHTML = `${esc(t)} <button onclick="removeEditTag('${esc(t)}')">✕</button>`;
+    box.appendChild(c);
+  });
+  box.appendChild(inp);
+}
+
+async function guardarEdicion() {
+  const id = document.getElementById('eId').value;
+  const a = archivos.find(x => x.id === id);
+  if (!a) return;
+  const btn = document.getElementById('btnGuardarEdit');
+  const txt = document.getElementById('btnEditTxt');
+  btn.disabled = true;
+  txt.innerHTML = '<span class="spinner"></span> Guardando...';
+  a.nombre    = document.getElementById('eNombre').value.trim() || a.nombre;
+  a.categoria = document.getElementById('eCategoria').value;
+  a.estado    = document.getElementById('eEstado').value;
+  a.proveedor = document.getElementById('eProveedor').value.trim();
+  a.monto     = parseFloat(document.getElementById('eMonto').value) || 0;
+  a.fechaDoc  = document.getElementById('eFechaDoc').value.trim();
+  a.notas     = document.getElementById('eNotas').value.trim();
+  a.etiquetas = editTags.join(',');
+  if (CFG.scriptUrl) {
+    try {
+      const data = await gasPost({ accion:'actualizar', id:a.id, nombre:a.nombre, categoria:a.categoria, estado:a.estado, proveedor:a.proveedor, monto:a.monto, etiquetas:a.etiquetas, notas:a.notas, fechaDoc:a.fechaDoc });
+      if (!data.ok) toast('⚠ Sheet no actualizado: ' + (data.error||''), 'error');
+      else toast('✅ Guardado y sincronizado', 'success');
+    } catch(e) { toast('⚠ Error sincronizando: ' + e.message, 'error'); }
+  } else {
+    toast('✅ Cambios guardados', 'success');
+  }
+  guardarArchivos();
+  renderFiles();
+  closeModal('editModal');
+  btn.disabled = false;
+  txt.textContent = '💾 Guardar cambios';
 }
 
 // ═══════════════════════════════════════
@@ -1110,7 +1267,9 @@ function resetForm() {
   renderTagsUI();
 }
 document.querySelectorAll('.modal-overlay').forEach(m => {
-  m.addEventListener('click', e => { if (e.target===m) m.classList.remove('open'); });
+  m.addEventListener('click', e => {
+    if (e.target === m && m.id !== 'editModal') m.classList.remove('open');
+  });
 });
 function toast(msg, type='info') {
   const c = document.getElementById('toasts');
